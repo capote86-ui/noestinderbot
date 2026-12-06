@@ -1177,46 +1177,104 @@ async def estado_porras(update, context):
 
 
 
-async def mis_porras(update, context):
-    """Consulta personal de solo lectura, sin modificar el historial."""
-    uid = str(update.effective_user.id)
+def _mis_porras_datos(user):
+    uid = str(user.id)
     datos = _cargar()
     puntos = datos.get('ranking', {}).get(uid, {}).get('puntos', 0)
     registros = [(p, p.get('predicciones', {}).get(uid))
                  for p in datos.get('partidos', {}).values()]
     registros = [(p, pred) for p, pred in registros if pred is not None]
     registros.sort(key=lambda x: str(x[0].get('inicio', '')), reverse=True)
-    lineas = [f'⚽ MIS PORRAS · {_nombre(update.effective_user)}',
-              f'🏆 Puntos acumulados: {puntos}',
-              f'📊 Participaciones: {len(registros)}']
-    if not registros:
-        lineas.append('Todavía no tienes pronósticos registrados.')
+    cabecera = [f'⚽ MIS PORRAS · {_nombre(user)}',
+                f'🏆 Puntos acumulados: {puntos}',
+                f'📊 Participaciones: {len(registros)}']
     grupos = {'pendientes': [], 'finalizadas': [], 'canceladas': []}
     for p, pred in registros:
         pron = pred.get('resultado', '?')
         final = p.get('resultado')
-        estado = p.get('estado')
         partido = f"{p.get('local', 'Local')} – {p.get('visitante', 'Visitante')}"
-        if estado == 'cancelada':
+        if p.get('estado') == 'cancelada':
             grupo, icono = 'canceladas', '🚫'
-        elif p.get('resuelta') or estado == 'resuelta':
+        elif p.get('resuelta') or p.get('estado') == 'resuelta':
             grupo = 'finalizadas'
             icono = ('✅' if pron == final else '❌') if final else '🏁'
         else:
-            grupo, icono = 'pendientes', '⏳'
-        texto = f'{icono} {partido}\nTu pronóstico: {pron}'
-        if grupo == 'finalizadas':
-            texto += f'\nResultado final: {final or "No registrado"}'
-        grupos[grupo].append(texto)
-    for grupo, titulo in [('pendientes', '⏳ Porras pendientes'), ('finalizadas', '📋 Porras finalizadas'), ('canceladas', '🚫 Porras canceladas')]:
-        if grupos[grupo]:
-            lineas.append('\n' + titulo)
-            lineas.extend(grupos[grupo])
+            grupo, icono = 'pendientes', '•'
+        linea = f'{icono} {partido} | {pron}'
+        if grupo == 'finalizadas' and pron != final:
+            linea += f' ({final or "sin resultado registrado"})'
+        grupos[grupo].append(linea)
+    return cabecera, grupos
+
+
+def _texto_mis_porras(user, completo=False):
+    cabecera, grupos = _mis_porras_datos(user)
+    lineas = cabecera[:]
+    for grupo, titulo in [('pendientes', '⏳ Pendientes'),
+                          ('finalizadas', '📋 Finalizadas' if completo else '📋 Últimas 5 finalizadas'),
+                          ('canceladas', '🚫 Canceladas')]:
+        items = grupos[grupo]
+        if grupo == 'canceladas' and not completo:
+            if items:
+                lineas.append(f'\n🚫 Canceladas: {len(items)}')
+            continue
+        if grupo == 'finalizadas' and not completo:
+            items = items[:5]
+        lineas.append(f'\n{titulo} ({len(grupos[grupo])})')
+        lineas.extend(items or ['Ninguna'])
+    if grupos['finalizadas']:
+        lineas.append('\nEntre paréntesis: resultado real si difiere.')
+    return '\n'.join(lineas)
+
+
+async def _borrar_resumen_porras(context):
+    try:
+        await context.bot.delete_message(**context.job.data)
+    except Exception as e:
+        print('PORRAS: no se pudo borrar el resumen:', e)
+
+
+async def _enviar_historial_porras(user, context):
+    texto = _texto_mis_porras(user, completo=True)
     bloque = ''
-    for linea in lineas:
-        if len(bloque) + len(linea) + 2 > 3500:
-            await update.message.reply_text(bloque)
+    for linea in texto.splitlines():
+        if len((bloque + '\n' + linea).encode('utf-16-le')) // 2 > 3500:
+            await context.bot.send_message(chat_id=user.id, text=bloque)
             bloque = ''
-        bloque += ('\n\n' if bloque else '') + linea
+        bloque += ('\n' if bloque else '') + linea
     if bloque:
-        await update.message.reply_text(bloque)
+        await context.bot.send_message(chat_id=user.id, text=bloque)
+
+
+async def mis_porras(update, context):
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    user = update.effective_user
+    if update.effective_chat.type == 'private':
+        await _enviar_historial_porras(user, context)
+        return
+    texto = _texto_mis_porras(user)
+    if len(texto.encode('utf-16-le')) // 2 > 3500:
+        texto = texto[:1600] + '\n… Consulta el resto por privado.'
+    teclado = InlineKeyboardMarkup([[InlineKeyboardButton(
+        '📂 Ver historial completo', callback_data=f'misporras_{user.id}')]])
+    mensaje = await update.message.reply_text(texto, reply_markup=teclado)
+    if context.job_queue is not None:
+        context.job_queue.run_once(_borrar_resumen_porras, 60,
+            data={'chat_id': mensaje.chat_id, 'message_id': mensaje.message_id})
+
+
+async def botones_mis_porras(update, context):
+    query = update.callback_query
+    if query.data != f'misporras_{query.from_user.id}':
+        await query.answer('Usa /misporras para consultar tu propio historial.', show_alert=True)
+        return
+    await query.answer()
+    try:
+        await _enviar_historial_porras(query.from_user, context)
+    except Exception as e:
+        print('PORRAS: no se pudo enviar el historial privado:', e)
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+        bot = await context.bot.get_me()
+        await query.edit_message_reply_markup(reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton('📩 Abrir chat privado', url=f'https://t.me/{bot.username}?start=misporras')],
+            [InlineKeyboardButton('📂 Reintentar envío', callback_data=query.data)]]))
