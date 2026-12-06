@@ -1,96 +1,102 @@
-import json
-import os
-import re
-import urllib.error
-import urllib.parse
-import urllib.request
-from datetime import datetime, timedelta
-from pathlib import Path
-from zoneinfo import ZoneInfo
+                {
+                    "league": NATIONS_LEAGUE_ID,
+                    "season": _temporada_nations(ahora),
+                    "from": ahora.date().isoformat(),
+                    "to": (ahora.date() + timedelta(days=2)).isoformat(),
+                    "timezone": "Atlantic/Canary",
+                },
+            )
 
-# football-data.org API v4
-API_BASE = "https://api.football-data.org/v4"
-COMPETICIONES = [
-    {"nombre": "LaLiga", "codigo": "PD", "busqueda": None},
-    {"nombre": "Champions League", "codigo": "CL", "busqueda": None},
-    {"nombre": "UEFA Nations League", "codigo": None, "busqueda": "UEFA Nations League"},
-]
+            if not partidos_nations:
+                lineas.append("✅ UEFA Nations League: conecta bien; sin partidos en 48 h.")
+            else:
+                seleccionados = _seleccionar_destacados_nations(
+                    partidos_nations,
+                    ahora,
+                )
+                lineas.append("✅ UEFA Nations League:")
 
-TZ = ZoneInfo("Atlantic/Canary")
-GRUPO_PRINCIPAL_ID = -1003634987823
-DATA_FILE = Path("/data/porras_futbol.json")
-PUBLICAR_HORAS_ANTES = 36
+                for item in partidos_nations[:12]:
+                    fixture = item.get("fixture") or {}
+                    teams = item.get("teams") or {}
 
-ESTADOS_PROGRAMADOS = {"SCHEDULED", "TIMED"}
-ESTADOS_FINAL = {"FINISHED", "AWARDED"}
-ESTADOS_CANCELADOS = {"POSTPONED", "CANCELLED", "SUSPENDED"}
+                    try:
+                        dt = datetime.fromisoformat(fixture["date"]).astimezone(TZ)
+                    except Exception:
+                        continue
 
-PATRON = re.compile(r"^\s*(\d{1,2})\s*[-–—]\s*(\d{1,2})\s*$")
+                    local = _nombre_seleccion_es(
+                        (teams.get("home") or {}).get("name", "Local")
+                    )
+                    visitante = _nombre_seleccion_es(
+                        (teams.get("away") or {}).get("name", "Visitante")
+                    )
+                    estado_raw = (fixture.get("status") or {}).get("short", "?")
+                    estado = _estado_api_football_es(estado_raw)
+                    fixture_id = fixture.get("id")
 
+                    estrella = (
+                        "⭐ PORRA ELEGIDA · "
+                        if fixture_id is not None and int(fixture_id) in seleccionados
+                        else "• "
+                    )
 
-def _api_token():
-    return os.getenv("FOOTBALL_DATA_TOKEN")
+                    lineas.append(
+                        f"{estrella}{local} - {visitante} · "
+                        f"{dt:%d/%m %H:%M} · {estado}"
+                    )
 
+                if not seleccionados:
+                    lineas.append(
+                        "ℹ️ No hay partido prioritario dentro de las próximas 36 h."
+                    )
+        except Exception as e:
+            lineas.append(f"❌ UEFA Nations League (API-Football): {e}")
 
-def _vacio():
-    return {"partidos": {}, "ranking": {}}
-
-
-def _cargar():
-    try:
-        if DATA_FILE.exists():
-            with DATA_FILE.open("r", encoding="utf-8") as f:
-                datos = json.load(f)
-                datos.setdefault("partidos", {})
-                datos.setdefault("ranking", {})
-                return datos
-    except Exception as e:
-        print("PORRAS: no se pudo cargar el JSON:", e)
-    return _vacio()
-
-
-def _guardar(datos):
-    try:
-        DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = DATA_FILE.with_suffix(".tmp")
-        with tmp.open("w", encoding="utf-8") as f:
-            json.dump(datos, f, ensure_ascii=False, indent=2)
-        tmp.replace(DATA_FILE)
-    except Exception as e:
-        print("PORRAS: no se pudo guardar el JSON:", e)
+    await update.message.reply_text("\n".join(lineas))
 
 
-def _get(endpoint, params=None):
-    token = _api_token()
-    if not token:
-        raise RuntimeError("Falta la variable FOOTBALL_DATA_TOKEN en Railway")
 
-    url = f"{API_BASE}/{endpoint.lstrip('/')}"
-    if params:
-        url += "?" + urllib.parse.urlencode(params)
-
-    req = urllib.request.Request(
-        url,
-        headers={
-            "X-Auth-Token": token,
-            "Accept": "application/json",
-        },
-    )
-
-    try:
-        with urllib.request.urlopen(req, timeout=20) as r:
-            return json.loads(r.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        try:
-            cuerpo = e.read().decode("utf-8")
-            detalle = json.loads(cuerpo)
-        except Exception:
-            detalle = str(e)
-        raise RuntimeError(f"football-data.org HTTP {e.code}: {detalle}") from e
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"No se pudo conectar con football-data.org: {e.reason}") from e
-
-
-def _parsear_fecha_utc(fecha):
-    # football-data.org devuelve fechas tipo 2026-09-20T19:00:00Z
-    return datetime.fromisoformat(fecha.replace("Z", "+00:00")).astimezone(TZ)
+async def mis_porras(update, context):
+    """Consulta personal de solo lectura, sin modificar el historial."""
+    uid = str(update.effective_user.id)
+    datos = _cargar()
+    puntos = datos.get('ranking', {}).get(uid, {}).get('puntos', 0)
+    registros = [(p, p.get('predicciones', {}).get(uid))
+                 for p in datos.get('partidos', {}).values()]
+    registros = [(p, pred) for p, pred in registros if pred is not None]
+    registros.sort(key=lambda x: str(x[0].get('inicio', '')), reverse=True)
+    lineas = [f'⚽ MIS PORRAS · {_nombre(update.effective_user)}',
+              f'🏆 Puntos acumulados: {puntos}',
+              f'📊 Participaciones: {len(registros)}']
+    if not registros:
+        lineas.append('Todavía no tienes pronósticos registrados.')
+    grupos = {'pendientes': [], 'finalizadas': [], 'canceladas': []}
+    for p, pred in registros:
+        pron = pred.get('resultado', '?')
+        final = p.get('resultado')
+        estado = p.get('estado')
+        partido = f"{p.get('local', 'Local')} – {p.get('visitante', 'Visitante')}"
+        if estado == 'cancelada':
+            grupo, icono = 'canceladas', '🚫'
+        elif p.get('resuelta') or estado == 'resuelta':
+            grupo = 'finalizadas'
+            icono = ('✅' if pron == final else '❌') if final else '🏁'
+        else:
+            grupo, icono = 'pendientes', '⏳'
+        texto = f'{icono} {partido}\nTu pronóstico: {pron}'
+        if grupo == 'finalizadas':
+            texto += f'\nResultado final: {final or "No registrado"}'
+        grupos[grupo].append(texto)
+    for grupo, titulo in [('pendientes', '⏳ Porras pendientes'), ('finalizadas', '📋 Porras finalizadas'), ('canceladas', '🚫 Porras canceladas')]:
+        if grupos[grupo]:
+            lineas.append('\n' + titulo)
+            lineas.extend(grupos[grupo])
+    bloque = ''
+    for linea in lineas:
+        if len(bloque) + len(linea) + 2 > 3500:
+            await update.message.reply_text(bloque)
+            bloque = ''
+        bloque += ('\n\n' if bloque else '') + linea
+    if bloque:
+        await update.message.reply_text(bloque)
