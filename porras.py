@@ -1259,7 +1259,7 @@ async def mis_porras(update, context):
         '📂 Ver historial completo', callback_data=f'misporras_{user.id}')]])
     mensaje = await update.message.reply_text(texto, reply_markup=teclado)
     if context.job_queue is not None:
-        context.job_queue.run_once(_borrar_resumen_porras, 60,
+        context.job_queue.run_once(_borrar_resumen_porras, 300,
             data={'chat_id': mensaje.chat_id, 'message_id': mensaje.message_id})
 
 
@@ -1276,5 +1276,5 @@ async def botones_mis_porras(update, context):
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
         bot = await context.bot.get_me()
         await query.edit_message_reply_markup(reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton('📩 Abrir chat privado', url=f'https://t.me/{bot.username}?start=misporras')],
+            [InlineKeyboardButton('📩 Abrir No es Tinder Bot', url=f'https://t.me/{bot.username}?start=misporras')],
             [InlineKeyboardButton('📂 Reintentar envío', callback_data=query.data)]]))

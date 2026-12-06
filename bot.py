@@ -54,6 +54,7 @@ from porras import (
     restaurar_porras_pendientes,
     forzar_porra,
     mis_porras,
+    botones_mis_porras,
 )
 from fichas import guardar_ficha_admin, mostrar_ficha, borrar_ficha_admin
 from cumpleanos import (
@@ -488,6 +489,9 @@ async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
         comando = comando.lstrip("/!").split("@")[0]
 
         if comando == "start" and update.effective_chat.type == "private":
+            if mensaje.split()[1:] == ["misporras"]:
+                await mis_porras(update, context)
+                return
             await inicio_privado_secretos(update, context)
             return
 
@@ -1422,6 +1426,7 @@ app = (
 )
 
 app.add_handler(MessageHandler(filters.TEXT, responder))
+app.add_handler(CallbackQueryHandler(botones_mis_porras, pattern=r"^misporras_\d+$"))
 
 app.add_handler(
     CallbackQueryHandler(
