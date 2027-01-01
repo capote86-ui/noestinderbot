@@ -57,13 +57,20 @@ from porras import (
     botones_mis_porras,
 )
 from fichas import guardar_ficha_admin, mostrar_ficha, borrar_ficha_admin
+
 from cumpleanos import (
     activar_cumpleanos,
     desactivar_cumpleanos,
     mostrar_proximos_cumpleanos,
     mostrar_cumpleanos_mes,
-    revisar_cumpleanos
+    revisar_cumpleanos,
+    mi_cumpleanos,
+    borrar_mi_cumpleanos,
+    guardar_cumpleanos_admin,
+    borrar_cumpleanos_admin,
+    listar_cumpleanos_admin
 )
+
 from misa_domingo import (
     activar_misa,
     desactivar_misa,
@@ -1128,11 +1135,39 @@ async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    if mensaje == "/activarcumples" or mensaje == "!activarcumples":
+    
+    # Registro personal de cumpleaños
+    if mensaje.split(maxsplit=1)[0:1] in (["/micumple"], ["!micumple"]):
+        await mi_cumpleanos(update)
+        return
+
+    # Eliminar cumpleaños propio
+    if mensaje == "/borrarmicumple" or mensaje == "!borrarmicumple":
+        await borrar_mi_cumpleanos(update)
+        return
+
+    # Registrar cumpleaños de otro miembro
+    if mensaje.split(maxsplit=1)[0:1] in (["/guardarcumple"], ["!guardarcumple"]):
         admins = await context.bot.get_chat_administrators(chat_id)
         admin_ids = [admin.user.id for admin in admins]
 
-        await activar_cumpleanos(update, admin_ids)
+        await guardar_cumpleanos_admin(update, admin_ids)
+        return
+
+    # Eliminar cumpleaños de otro miembro
+    if mensaje == "/borrarcumple" or mensaje == "!borrarcumple":
+        admins = await context.bot.get_chat_administrators(chat_id)
+        admin_ids = [admin.user.id for admin in admins]
+
+        await borrar_cumpleanos_admin(update, admin_ids)
+        return
+
+    # Listado completo de cumpleaños
+    if mensaje == "/listacumples" or mensaje == "!listacumples":
+        admins = await context.bot.get_chat_administrators(chat_id)
+        admin_ids = [admin.user.id for admin in admins]
+
+        await listar_cumpleanos_admin(update, admin_ids)
         return
 
     if mensaje == "/desactivarcumples" or mensaje == "!desactivarcumples":
