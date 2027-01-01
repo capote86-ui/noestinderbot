@@ -38,6 +38,11 @@ from tribunal import (
 from trivial import iniciar_trivial, cancelar_trivial, mostrar_ranking_trivial, botones_trivial
 from dadonet import dadonet
 from quiendijo import quien_dijo, botones_quien_dijo, ranking_quien_dijo
+from recopilador_frases import (
+    recopilar_frase,
+    activar_mis_frases,
+    desactivar_mis_frases
+)
 from secretos import (
     iniciar_secretos,
     cancelar_secretos,
@@ -485,11 +490,34 @@ preguntas_quienesmas = [
     "¿Quién es más probable que gane este propio juego de '¿Quién es más?'?"
 ]
 
+
 async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.message.text:
+        return
+
     mensaje = update.message.text.lower().strip()
     chat_id = update.effective_chat.id
 
     comando = ""
+
+    # Participacion en el juego Quien Dijo
+    if chat_id == -1003634987823:
+        comando_frases = mensaje.split()[0].split("@")[0] if mensaje else ""
+
+        if comando_frases in ("/activarmisfrases", "!activarmisfrases"):
+            await activar_mis_frases(update)
+            return
+
+        if comando_frases in ("/desactivarmisfrases", "!desactivarmisfrases"):
+            await desactivar_mis_frases(update)
+            return
+
+        # Recopilacion automatica en segundo plano
+        if not mensaje.startswith(("/", "!")):
+            context.application.create_task(
+                recopilar_frase(update, context),
+                update=update
+            )
 
     if mensaje.startswith("/") or mensaje.startswith("!"):
         comando = mensaje.split()[0]
