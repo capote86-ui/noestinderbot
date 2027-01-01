@@ -37,7 +37,16 @@ from tribunal import (
 )
 from trivial import iniciar_trivial, cancelar_trivial, mostrar_ranking_trivial, botones_trivial
 from dadonet import dadonet
-from quiendijo import quien_dijo, botones_quien_dijo, ranking_quien_dijo
+
+from quiendijo import (
+    quien_dijo,
+    botones_quien_dijo,
+    ranking_quien_dijo,
+    publicar_quiendijo_automatico,
+    activar_quiendijo,
+    desactivar_quiendijo,
+    cancelar_quiendijo
+)
 from recopilador_frases import (
     recopilar_frase,
     activar_mis_frases,
@@ -1038,6 +1047,7 @@ async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await dadonet(update, context)
         return
 
+    
     if comando == "quiendijo":
         await quien_dijo(update, context)
         return
@@ -1045,6 +1055,19 @@ async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if comando == "rankingquiendijo":
         await ranking_quien_dijo(update, context)
         return
+
+    if comando == "activarquiendijo":
+        await activar_quiendijo(update, context)
+        return
+
+    if comando == "desactivarquiendijo":
+        await desactivar_quiendijo(update, context)
+        return
+
+    if comando == "cancelarquiendijo":
+        await cancelar_quiendijo(update, context)
+        return
+
         
     if comando == "secretos":
         admins = await context.bot.get_chat_administrators(chat_id)
@@ -1595,6 +1618,15 @@ app.job_queue.run_repeating(
     revisar_porras,
     interval=1800,
     first=30
+)
+
+app.job_queue.run_daily(
+    publicar_quiendijo_automatico,
+    time=datetime.strptime("17:00", "%H:%M")
+        .replace(tzinfo=ZoneInfo("Atlantic/Canary"))
+        .timetz(),
+    chat_id=-1003634987823,
+    name="quiendijo_diario"
 )
 
 app.run_polling()
